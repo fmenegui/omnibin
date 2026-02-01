@@ -48,8 +48,7 @@ def clean_results_dir():
     os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
-def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT",
-                               use_manual_threshold=False, threshold_slider=0.5, threshold_text=None):
+def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT"):
     """Process binary classification data"""
     if csv_file is None:
         raise ValueError("No CSV file uploaded. Please upload a file before generating the report.")
@@ -63,19 +62,6 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
 
     clean_results_dir()
 
-    # determine threshold: text overrides slider, fallback to optimal (None)
-    decision_threshold = None
-    if use_manual_threshold and threshold_text not in (None, ""):
-        try:
-            decision_threshold = float(threshold_text)
-        except ValueError:
-            decision_threshold = None
-    elif use_manual_threshold:
-        decision_threshold = float(threshold_slider)
-
-    if decision_threshold is not None and not (0 <= decision_threshold <= 1):
-        raise ValueError("Decision threshold must be between 0 and 1.")
-
     report_path = generate_binary_classification_report(
         y_true=df['y_true'].values,
         y_scores=df['y_pred'].values,
@@ -84,7 +70,6 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         random_seed=42,
         dpi=dpi,
         color_scheme=color_scheme_enum,
-        decision_threshold=decision_threshold,
         preserve_prevalence=True
     )
 
@@ -103,11 +88,7 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
 
     prevalence = df['y_true'].mean()
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
-    threshold_text_out = (
-        f"Using threshold = {decision_threshold:.3f} (manual)"
-        if decision_threshold is not None else
-        "Using optimal threshold by Youden (ROC)"
-    )
+    threshold_text_out = "Using optimal threshold by Youden (ROC)"
 
     return report_path, *plot_paths.values(), prevalence_text, threshold_text_out
 
@@ -242,10 +223,6 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     class_bootstrap = gr.Number(label="Bootstrap Iterations", value=1000, minimum=100, maximum=10000)
                     class_dpi = gr.Number(label="DPI", value=72, minimum=50, maximum=300)
                     class_color = gr.Dropdown(label="Color Scheme", choices=["DEFAULT", "MONOCHROME", "VIBRANT"], value="DEFAULT")
-                    with gr.Accordion("Decision threshold (optional)", open=False):
-                        class_manual_toggle = gr.Checkbox(label="Use manual threshold instead of optimal?", value=False)
-                        class_thresh_slider = gr.Slider(label="Threshold (slider)", minimum=0, maximum=1, step=0.01, value=0.5)
-                        class_thresh_text = gr.Textbox(label="Threshold (manual, 0-1)", placeholder="Leave empty for optimal")
                     class_btn = gr.Button("Generate Report", variant="primary")
 
                 with gr.Column():
@@ -264,7 +241,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
 
             class_btn.click(
                 process_classification_csv,
-                inputs=[class_csv, class_bootstrap, class_dpi, class_color, class_manual_toggle, class_thresh_slider, class_thresh_text],
+                inputs=[class_csv, class_bootstrap, class_dpi, class_color],
                 outputs=[class_pdf, class_roc, class_thresh, class_cm, class_cal, class_dist, class_decision, class_cost, class_risk, class_summary, class_prev, class_thresh_used]
             )
 
