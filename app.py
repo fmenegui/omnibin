@@ -48,8 +48,11 @@ def clean_results_dir():
     os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
-def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT"):
+def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT",
+                               use_manual_threshold=False, threshold_slider=0.5, threshold_text=None):
     """Process binary classification data"""
+    if csv_file is None:
+        raise ValueError("No CSV file uploaded. Please upload a file before generating the report.")
     color_scheme_enum = CLASSIFICATION_COLOR_SCHEME_MAP[color_scheme]
 
     df = pd.read_csv(csv_file.name)
@@ -60,6 +63,19 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
 
     clean_results_dir()
 
+    # determine threshold: text overrides slider, fallback to optimal (None)
+    decision_threshold = None
+    if use_manual_threshold and threshold_text not in (None, ""):
+        try:
+            decision_threshold = float(threshold_text)
+        except ValueError:
+            decision_threshold = None
+    elif use_manual_threshold:
+        decision_threshold = float(threshold_slider)
+
+    if decision_threshold is not None and not (0 <= decision_threshold <= 1):
+        raise ValueError("Decision threshold must be between 0 and 1.")
+
     report_path = generate_binary_classification_report(
         y_true=df['y_true'].values,
         y_scores=df['y_pred'].values,
@@ -67,7 +83,9 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         n_bootstrap=n_bootstrap,
         random_seed=42,
         dpi=dpi,
-        color_scheme=color_scheme_enum
+        color_scheme=color_scheme_enum,
+        decision_threshold=decision_threshold,
+        preserve_prevalence=True
     )
 
     plots_dir = os.path.join(RESULTS_DIR, "plots")
@@ -77,14 +95,27 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         "Confusion Matrix": os.path.join(plots_dir, "confusion_matrix.png"),
         "Calibration Plot": os.path.join(plots_dir, "calibration.png"),
         "Prediction Distribution": os.path.join(plots_dir, "prediction_distribution.png"),
-        "Metrics Summary": os.path.join(plots_dir, "metrics_summary.png")
+        "Metrics Summary": os.path.join(plots_dir, "metrics_summary.png"),
+        "Decision Curve": os.path.join(plots_dir, "decision_curve.png"),
+        "Expected Cost": os.path.join(plots_dir, "expected_cost.png"),
+        "Risk Distribution": os.path.join(plots_dir, "risk_distribution.png")
     }
 
-    return report_path, *plot_paths.values()
+    prevalence = df['y_true'].mean()
+    prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
+    threshold_text_out = (
+        f"Using threshold = {decision_threshold:.3f} (manual)"
+        if decision_threshold is not None else
+        "Using optimal threshold by Youden (ROC)"
+    )
+
+    return report_path, *plot_paths.values(), prevalence_text, threshold_text_out
 
 
 def process_regression_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT"):
     """Process regression data"""
+    if csv_file is None:
+        raise ValueError("No CSV file uploaded. Please upload a file before generating the report.")
     color_scheme_enum = REGRESSION_COLOR_SCHEME_MAP[color_scheme]
 
     df = pd.read_csv(csv_file.name)
@@ -120,6 +151,8 @@ def process_regression_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEF
 
 def process_segmentation_files(gt_file, pred_file, n_bootstrap=500, dpi=72, color_scheme="DEFAULT"):
     """Process segmentation data from numpy files"""
+    if gt_file is None or pred_file is None:
+        raise ValueError("Both .npy files are required: ground truth and prediction.")
     color_scheme_enum = SEGMENTATION_COLOR_SCHEME_MAP[color_scheme]
 
     y_true = np.load(gt_file.name)
@@ -151,6 +184,8 @@ def process_segmentation_files(gt_file, pred_file, n_bootstrap=500, dpi=72, colo
 
 def process_detection_json(json_file, n_bootstrap=500, dpi=72, color_scheme="DEFAULT"):
     """Process detection data from JSON file"""
+    if json_file is None:
+        raise ValueError("No JSON file uploaded. Please upload a file before generating the report.")
     color_scheme_enum = DETECTION_COLOR_SCHEME_MAP[color_scheme]
 
     with open(json_file.name, 'r') as f:
@@ -207,6 +242,10 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     class_bootstrap = gr.Number(label="Bootstrap Iterations", value=1000, minimum=100, maximum=10000)
                     class_dpi = gr.Number(label="DPI", value=72, minimum=50, maximum=300)
                     class_color = gr.Dropdown(label="Color Scheme", choices=["DEFAULT", "MONOCHROME", "VIBRANT"], value="DEFAULT")
+                    with gr.Accordion("Decision threshold (optional)", open=False):
+                        class_manual_toggle = gr.Checkbox(label="Use manual threshold instead of optimal?", value=False)
+                        class_thresh_slider = gr.Slider(label="Threshold (slider)", minimum=0, maximum=1, step=0.01, value=0.5)
+                        class_thresh_text = gr.Textbox(label="Threshold (manual, 0-1)", placeholder="Leave empty for optimal")
                     class_btn = gr.Button("Generate Report", variant="primary")
 
                 with gr.Column():
@@ -216,12 +255,17 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     class_cm = gr.Image(label="Confusion Matrix")
                     class_cal = gr.Image(label="Calibration")
                     class_dist = gr.Image(label="Prediction Distribution")
+                    class_decision = gr.Image(label="Decision Curve")
+                    class_cost = gr.Image(label="Expected Cost")
+                    class_risk = gr.Image(label="Risk Distribution")
                     class_summary = gr.Image(label="Metrics Summary")
+                    class_prev = gr.Markdown()
+                    class_thresh_used = gr.Markdown()
 
             class_btn.click(
                 process_classification_csv,
-                inputs=[class_csv, class_bootstrap, class_dpi, class_color],
-                outputs=[class_pdf, class_roc, class_thresh, class_cm, class_cal, class_dist, class_summary]
+                inputs=[class_csv, class_bootstrap, class_dpi, class_color, class_manual_toggle, class_thresh_slider, class_thresh_text],
+                outputs=[class_pdf, class_roc, class_thresh, class_cm, class_cal, class_dist, class_decision, class_cost, class_risk, class_summary, class_prev, class_thresh_used]
             )
 
         # Regression Tab
