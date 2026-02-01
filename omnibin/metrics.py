@@ -19,7 +19,7 @@ from .utils import (
     plot_roc_pr_curves, plot_metrics_threshold, plot_confusion_matrix,
     plot_calibration, plot_metrics_summary, plot_prediction_distribution,
     plot_decision_curve, plot_expected_cost_curve, plot_risk_distribution,
-    plot_info_page
+    plot_info_page, plot_metrics_summary_points
 )
 
 def generate_binary_classification_report(y_true, y_scores, output_path="omnibin_report.pdf", n_bootstrap=1000, random_seed=42, dpi=300, color_scheme=ColorScheme.DEFAULT, decision_threshold=None, cost_fp=1.0, cost_fn=1.0, preserve_prevalence=True):
@@ -48,18 +48,31 @@ def generate_binary_classification_report(y_true, y_scores, output_path="omnibin
     # Calculate confidence intervals for curves
     tpr_ci, precision_ci, common_fpr, common_recall = bootstrap_curves(y_true, y_scores, n_boot=n_bootstrap, preserve_prevalence=preserve_prevalence)
 
+    # Create simple chapter divider pages as text figures
+    def chapter_page(title):
+        plt.figure(figsize=(8.5, 11), dpi=dpi)
+        plt.axis("off")
+        plt.text(0.05, 0.9, title, fontsize=22, fontweight="bold")
+        plt.savefig(os.path.join(plots_dir, f"{title.lower().replace(' ', '_')}.png"), dpi=dpi, bbox_inches='tight')
+        return plt.gcf()
+
     with PdfPages(output_path) as pdf:
         plots = [
             plot_info_page(y_true.mean(), decision_thresh, metrics_summary.get("_threshold_info", {}).get("criterion", "optimal ROC Youden"), dpi, plots_dir),
+            chapter_page("Discrimination"),
             plot_roc_pr_curves(y_true, y_scores, tpr_ci, precision_ci, common_fpr, common_recall, colors, dpi, plots_dir),
+            chapter_page("Threshold Analysis"),
             plot_metrics_threshold(metrics_df, colors, dpi, plots_dir),
             plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
-            plot_calibration(y_true, y_scores, colors, dpi, plots_dir),
-            plot_metrics_summary(metrics_summary, conf_intervals, dpi, plots_dir),
             plot_prediction_distribution(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
+            chapter_page("Calibration"),
+            plot_calibration(y_true, y_scores, colors, dpi, plots_dir),
+            chapter_page("Overall Performance"),
+            plot_metrics_summary(metrics_summary, conf_intervals, dpi, plots_dir),
+            plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir),
+            chapter_page("Clinical Utility"),
             plot_decision_curve(y_true, y_scores, colors, dpi, plots_dir),
-            plot_expected_cost_curve(y_true, y_scores, colors, dpi, plots_dir, cost_fp=cost_fp, cost_fn=cost_fn),
-            plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir)
+            plot_expected_cost_curve(y_true, y_scores, colors, dpi, plots_dir, cost_fp=cost_fp, cost_fn=cost_fn)
         ]
 
         for plot in plots:
