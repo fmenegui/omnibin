@@ -67,13 +67,19 @@ def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir
     y_pred_arr = np.array(y_pred)
     color_scheme_enum = CLASSIFICATION_COLOR_SCHEME_MAP[color_scheme]
 
-    metrics_summary = calculate_metrics_summary(y_true_arr, y_pred_arr, decision_threshold)
-    _, summary_path = plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png")
+    metrics_summary = calculate_metrics_summary(
+        y_true_arr, y_pred_arr, decision_threshold, criterion_label="manual"
+    )
+    _, summary_path = plot_metrics_summary_points(
+        metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png"
+    )
     plot_confusion_matrix(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
-    plot_prediction_distribution(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+    plot_prediction_distribution(
+        y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir, criterion_label="Manual"
+    )
 
     threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
-    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out
+    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out, decision_threshold
 
 
 def clean_results_dir():
@@ -83,7 +89,7 @@ def clean_results_dir():
     os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
-def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT"):
+def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT", manual_threshold=None):
     """Process binary classification data"""
     if csv_file is None:
         raise ValueError("No CSV file uploaded. Please upload a file before generating the report.")
@@ -105,38 +111,46 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         random_seed=42,
         dpi=dpi,
         color_scheme=color_scheme_enum,
-        preserve_prevalence=True
+        preserve_prevalence=True,
+        extra_threshold=manual_threshold
     )
 
     plots_dir = os.path.join(RESULTS_DIR, "plots")
-    plot_paths = {
-        "ROC and PR Curves": os.path.join(plots_dir, "roc_pr.png"),
-        "Metrics vs Threshold": os.path.join(plots_dir, "metrics_threshold.png"),
-        "Confusion Matrix": os.path.join(plots_dir, "confusion_matrix.png"),
-        "Calibration Plot": os.path.join(plots_dir, "calibration.png"),
-        "Prediction Distribution": os.path.join(plots_dir, "prediction_distribution.png"),
-        "Metrics Summary": os.path.join(plots_dir, "metrics_summary.png"),
-        "Decision Curve": os.path.join(plots_dir, "decision_curve.png"),
-        "Expected Cost": os.path.join(plots_dir, "expected_cost.png"),
-        "Risk Distribution": os.path.join(plots_dir, "risk_distribution.png")
-    }
+    roc_pr_path = os.path.join(plots_dir, "roc_pr.png")
+    metrics_thresh_path = os.path.join(plots_dir, "metrics_threshold.png")
+    cm_path = os.path.join(plots_dir, "confusion_matrix.png")
+    cal_path = os.path.join(plots_dir, "calibration.png")
+    pred_dist_path = os.path.join(plots_dir, "prediction_distribution.png")
+    metrics_summary_path = os.path.join(plots_dir, "metrics_summary.png")
+    decision_curve_path = os.path.join(plots_dir, "decision_curve.png")
+    expected_cost_path = os.path.join(plots_dir, "expected_cost.png")
+    risk_dist_path = os.path.join(plots_dir, "risk_distribution.png")
 
     prevalence = df['y_true'].mean()
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
     threshold_text_out = "Using optimal threshold by Youden (ROC)"
-    point_summary_path = plot_paths["Metrics Summary"]
+    point_summary_path = metrics_summary_path
 
     return (
-        report_path,
-        *plot_paths.values(),
-        prevalence_text,
-        threshold_text_out,
-        df['y_true'].values,
-        df['y_pred'].values,
-        color_scheme,
-        dpi,
-        plots_dir,
-        point_summary_path
+        report_path,                 # class_pdf
+        metrics_summary_path,        # class_summary
+        prevalence_text,             # class_prev
+        threshold_text_out,          # class_thresh_used
+        roc_pr_path,                 # class_roc
+        risk_dist_path,              # class_risk
+        metrics_thresh_path,         # class_thresh
+        cm_path,                     # class_cm
+        pred_dist_path,              # class_dist
+        cal_path,                    # class_cal
+        decision_curve_path,         # class_decision
+        expected_cost_path,          # class_cost
+        df['y_true'].values,         # state_y_true
+        df['y_pred'].values,         # state_y_pred
+        color_scheme,                # state_color
+        dpi,                         # state_dpi
+        plots_dir,                   # state_plots_dir
+        point_summary_path,          # class_point_summary
+        manual_threshold             # state_manual_thresh
     )
 
 
@@ -285,13 +299,13 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     with gr.Tabs():
                         with gr.TabItem("Discrimination"):
                             class_roc = gr.Image(label="ROC/PR Curves")
-                            class_risk = gr.Image(label="Risk Distribution")
+                            class_dist = gr.Image(label="Distribution of Predictions")
                         with gr.TabItem("Threshold analysis"):
                             class_thresh = gr.Image(label="Metrics vs Threshold")
                             class_cm = gr.Image(label="Confusion Matrix")
-                            class_dist = gr.Image(label="Prediction Distribution")
                         with gr.TabItem("Calibration"):
                             class_cal = gr.Image(label="Calibration")
+                            class_risk = gr.Image(label="Risk Distribution (violin)")
                         with gr.TabItem("Overall performance"):
                             class_overall_placeholder = gr.Markdown("Included in Metrics Summary")
                         with gr.TabItem("Clinical utility"):
@@ -304,23 +318,24 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
             state_color = gr.State()
             state_dpi = gr.State()
             state_plots_dir = gr.State()
+            state_manual_thresh = gr.State(value=None)
 
             class_btn.click(
                 process_classification_csv,
-                inputs=[class_csv, class_bootstrap, class_dpi, class_color],
+                inputs=[class_csv, class_bootstrap, class_dpi, class_color, state_manual_thresh],
                 outputs=[
                     class_pdf, class_summary, class_prev, class_thresh_used,
                     class_roc, class_risk, class_thresh, class_cm, class_dist,
                     class_cal, class_decision, class_cost,
                     state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir,
-                    class_point_summary
+                    class_point_summary, state_manual_thresh
                 ]
             )
 
             class_thresh_btn.click(
                 update_classification_threshold,
                 inputs=[state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir, class_thresh_slider, class_thresh_text],
-                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used]
+                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used, state_manual_thresh]
             )
 
         # Regression Tab

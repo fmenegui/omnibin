@@ -373,7 +373,15 @@ def plot_info_page(prevalence, threshold, criterion, dpi, plots_dir):
     return plt.gcf()
 
 
-def calculate_metrics_summary(y_true, y_scores, best_thresh, min_sensitivity_paauc=0.8, cost_fp=1.0, cost_fn=1.0):
+def calculate_metrics_summary(
+    y_true,
+    y_scores,
+    best_thresh,
+    min_sensitivity_paauc=0.8,
+    cost_fp=1.0,
+    cost_fn=1.0,
+    criterion_label="optimal ROC Youden",
+):
     """Calculate summary metrics (full set) at the chosen threshold."""
     y_pred_opt = (y_scores >= best_thresh).astype(int)
     precision_curve, recall_curve, _ = precision_recall_curve(y_true, y_scores)
@@ -446,7 +454,7 @@ def calculate_metrics_summary(y_true, y_scores, best_thresh, min_sensitivity_paa
         "Prevalence": prevalence,
         "_threshold_info": {
             "threshold": best_thresh,
-            "criterion": "optimal ROC Youden" if min_sensitivity_paauc == 0.8 else "user-specified"
+            "criterion": criterion_label
         }
     }
 
@@ -666,13 +674,13 @@ def plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metri
     plt.savefig(out_path, dpi=dpi, bbox_inches='tight')
     return plt.gcf(), out_path
 
-def plot_prediction_distribution(y_true, y_scores, best_thresh, colors, dpi, plots_dir):
+def plot_prediction_distribution(y_true, y_scores, best_thresh, colors, dpi, plots_dir, criterion_label="Optimal (Youden)"):
     """Generate prediction distribution histogram."""
     plt.figure(figsize=(10, 6), dpi=dpi)
     plt.hist(y_scores[y_true == 1], bins=50, alpha=0.5, label='Positive Class', color=colors['positive_class'])
     plt.hist(y_scores[y_true == 0], bins=50, alpha=0.5, label='Negative Class', color=colors['negative_class'])
     plt.axvline(x=best_thresh, color=colors['threshold_line'], linestyle='--', 
-                label=f'Optimal Threshold ({best_thresh:.3f})')
+                label=f'{criterion_label} ({best_thresh:.3f})')
     plt.xlabel('Predicted Probability')
     plt.ylabel('Count')
     plt.title('Distribution of Predictions')

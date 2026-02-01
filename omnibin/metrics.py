@@ -22,7 +22,20 @@ from .utils import (
     plot_info_page, plot_metrics_summary_points
 )
 
-def generate_binary_classification_report(y_true, y_scores, output_path="omnibin_report.pdf", n_bootstrap=1000, random_seed=42, dpi=300, color_scheme=ColorScheme.DEFAULT, decision_threshold=None, cost_fp=1.0, cost_fn=1.0, preserve_prevalence=True):
+def generate_binary_classification_report(
+    y_true,
+    y_scores,
+    output_path="omnibin_report.pdf",
+    n_bootstrap=1000,
+    random_seed=42,
+    dpi=300,
+    color_scheme=ColorScheme.DEFAULT,
+    decision_threshold=None,
+    cost_fp=1.0,
+    cost_fn=1.0,
+    preserve_prevalence=True,
+    extra_threshold=None,
+):
     # Set random seed for reproducibility
     if random_seed is not None:
         np.random.seed(random_seed)
@@ -39,7 +52,7 @@ def generate_binary_classification_report(y_true, y_scores, output_path="omnibin
     # allow user-defined decision threshold (else optimal)
     decision_thresh = best_thresh if decision_threshold is None else decision_threshold
 
-    metrics_summary = calculate_metrics_summary(y_true, y_scores, decision_thresh, cost_fp=cost_fp, cost_fn=cost_fn)
+    metrics_summary = calculate_metrics_summary(y_true, y_scores, decision_thresh, cost_fp=cost_fp, cost_fn=cost_fn, criterion_label="optimal ROC Youden")
     conf_intervals = calculate_confidence_intervals(y_true, y_scores, decision_thresh, n_bootstrap, preserve_prevalence=preserve_prevalence)
 
     # Create output directories
@@ -61,19 +74,31 @@ def generate_binary_classification_report(y_true, y_scores, output_path="omnibin
             plot_info_page(y_true.mean(), decision_thresh, metrics_summary.get("_threshold_info", {}).get("criterion", "optimal ROC Youden"), dpi, plots_dir),
             chapter_page("Discrimination"),
             plot_roc_pr_curves(y_true, y_scores, tpr_ci, precision_ci, common_fpr, common_recall, colors, dpi, plots_dir),
+            plot_prediction_distribution(y_true, y_scores, decision_thresh, colors, dpi, plots_dir, criterion_label="Optimal (Youden)"),
             chapter_page("Threshold Analysis"),
             plot_metrics_threshold(metrics_df, colors, dpi, plots_dir),
             plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
-            plot_prediction_distribution(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
             chapter_page("Calibration"),
             plot_calibration(y_true, y_scores, colors, dpi, plots_dir),
+            plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir),
             chapter_page("Overall Performance"),
             plot_metrics_summary(metrics_summary, conf_intervals, dpi, plots_dir),
-            plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir),
             chapter_page("Clinical Utility"),
             plot_decision_curve(y_true, y_scores, colors, dpi, plots_dir),
             plot_expected_cost_curve(y_true, y_scores, colors, dpi, plots_dir, cost_fp=cost_fp, cost_fn=cost_fn)
         ]
+
+        if extra_threshold is not None:
+            extra = float(extra_threshold)
+            extra_summary = calculate_metrics_summary(
+                y_true, y_scores, extra, cost_fp=cost_fp, cost_fn=cost_fn, criterion_label="manual"
+            )
+            plots.extend([
+                chapter_page(f"Manual Threshold ({extra:.3f})"),
+                plot_confusion_matrix(y_true, y_scores, extra, colors, dpi, plots_dir),
+                plot_prediction_distribution(y_true, y_scores, extra, colors, dpi, plots_dir, criterion_label="Manual"),
+                plot_metrics_summary_points(extra_summary, dpi, plots_dir, filename="manual_metrics_summary_points.png")[0],
+            ])
 
         for plot in plots:
             pdf.savefig(plot, dpi=dpi)
