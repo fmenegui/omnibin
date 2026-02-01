@@ -275,6 +275,10 @@ All report types support three color schemes:
 - Python >= 3.11
 - NumPy, Pandas, Scikit-learn, Matplotlib, SciPy, Seaborn
 
+## Reference Data
+
+- `data/van_calster_data.csv`: Adapted from the case-study dataset in [PerfMeasuresOverview](https://github.com/benvancalster/PerfMeasuresOverview) (Van Calster et al., Lancet Digit Health 2025). Columns aligned to Omnibin conventions (`y_true`, `y_pred`). Use it to replicate/compare metrics from the paper.
+
 ---
 
 ## License
