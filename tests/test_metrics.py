@@ -5,6 +5,7 @@ import numpy as np
 import warnings
 from sklearn.exceptions import UndefinedMetricWarning
 from omnibin.metrics import generate_binary_classification_report
+from omnibin.utils import calculate_metrics_summary
 
 class TestMetrics(unittest.TestCase):
     @classmethod
@@ -107,6 +108,31 @@ class TestMetrics(unittest.TestCase):
             n_bootstrap=100
         )
         self.assertTrue(os.path.exists(output_path))
+        os.remove(output_path)
+
+    def test_likelihood_ratios_and_plots(self):
+        """Test LR+/LR- metrics and new plot outputs."""
+        y_true = np.array([0, 0, 1, 1])
+        y_scores = np.array([0.1, 0.7, 0.6, 0.9])
+        # summary metrics at threshold 0.5
+        summary = calculate_metrics_summary(y_true, y_scores, best_thresh=0.5)
+        self.assertIn("LR+", summary)
+        self.assertIn("LR-", summary)
+        self.assertIn("Prevalence", summary)
+        self.assertTrue(np.isfinite(summary["LR+"]))
+        self.assertGreaterEqual(summary["LR+"], 0)
+        self.assertGreaterEqual(summary["LR-"], 0)
+
+        output_path = os.path.join(self.test_output_dir, "lr_plots.pdf")
+        generate_binary_classification_report(
+            y_true=y_true,
+            y_scores=y_scores,
+            output_path=output_path,
+            n_bootstrap=50
+        )
+        plots_dir = os.path.join(self.test_output_dir, "plots")
+        for fname in ["decision_curve.png", "expected_cost.png", "risk_distribution.png"]:
+            self.assertTrue(os.path.exists(os.path.join(plots_dir, fname)))
         os.remove(output_path)
         
         # Test with all negative labels
