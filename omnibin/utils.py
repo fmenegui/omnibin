@@ -109,6 +109,43 @@ def bootstrap_metric(metric_func, y_true, y_scores, n_boot=1000, preserve_preval
             continue
     return np.percentile(stats, [2.5, 97.5])
 
+
+def bootstrap_metrics_multi(metric_functions, y_true, y_scores, n_boot=1000, preserve_prevalence=True):
+    """
+    Calculate bootstrap confidence intervals for multiple metrics in one pass.
+
+    Parameters
+    ----------
+    metric_functions : dict[str, callable]
+        Mapping from metric name to a function (yt, ys) -> scalar.
+    y_true : array-like
+    y_scores : array-like
+    n_boot : int
+    preserve_prevalence : bool
+
+    Returns
+    -------
+    dict[str, tuple]
+        Dict of metric -> (lower, upper) percentile CI.
+    """
+    collected = {name: [] for name in metric_functions}
+    for _ in tqdm(range(n_boot), desc="Bootstrap iterations (multi-metric)", leave=False):
+        if preserve_prevalence:
+            indices = _stratified_indices(y_true)
+        else:
+            indices = np.random.choice(range(len(y_true)), len(y_true), replace=True)
+        yt = y_true[indices]
+        ys = y_scores[indices]
+        for name, func in metric_functions.items():
+            try:
+                collected[name].append(func(yt, ys))
+            except Exception:
+                collected[name].append(np.nan)
+    return {
+        name: np.nanpercentile(vals, [2.5, 97.5])
+        for name, vals in collected.items()
+    }
+
 def bootstrap_curves(y_true, y_scores, n_boot=1000, preserve_prevalence=True):
     """Calculate bootstrap confidence intervals for ROC and PR curves."""
     tprs = []
@@ -259,7 +296,7 @@ def _expected_cost(tp, fp, fn, tn, cost_fp=1.0, cost_fn=1.0):
 def plot_decision_curve(y_true, y_scores, colors, dpi, plots_dir, thresholds=None):
     """Plot decision curve (net benefit across thresholds)."""
     if thresholds is None:
-        thresholds = np.linspace(0.01, 0.99, 50)
+        thresholds = np.linspace(0.01, 0.6, 60)
     n = len(y_true)
     prevalence = y_true.mean()
     nb_model = []
@@ -287,7 +324,7 @@ def plot_decision_curve(y_true, y_scores, colors, dpi, plots_dir, thresholds=Non
 def plot_expected_cost_curve(y_true, y_scores, colors, dpi, plots_dir, thresholds=None, cost_fp=1.0, cost_fn=1.0):
     """Plot expected cost across thresholds."""
     if thresholds is None:
-        thresholds = np.linspace(0.01, 0.99, 50)
+        thresholds = np.linspace(0.01, 0.6, 60)
     costs = []
     n = len(y_true)
     for t in thresholds:
@@ -311,12 +348,13 @@ def plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir):
     """Plot predicted probability distribution by class."""
     plt.figure(figsize=(8, 6), dpi=dpi)
     data = pd.DataFrame({"prob": y_scores, "label": y_true})
-    sns.violinplot(x="label", y="prob", data=data, palette=[colors['negative_class'], colors['positive_class']], cut=0)
-    sns.boxplot(x="label", y="prob", data=data, width=0.2, showcaps=True, boxprops={'facecolor':'none'}, showfliers=False, whiskerprops={'linewidth':1})
+    sns.violinplot(x="label", y="prob", hue="label", data=data, palette=[colors['negative_class'], colors['positive_class']], cut=0, legend=False)
+    sns.boxplot(x="label", y="prob", data=data, width=0.2, showcaps=True, boxprops={'facecolor':'none'}, showfliers=False, whiskerprops={'linewidth':1}, color="black")
     plt.xticks([0, 1], ["Negative", "Positive"])
     plt.xlabel("True Class")
     plt.ylabel("Predicted Probability")
     plt.title("Risk Distribution by True Class")
+    plt.legend([], [], frameon=False)
     plt.savefig(os.path.join(plots_dir, "risk_distribution.png"), dpi=dpi, bbox_inches='tight')
     return plt.gcf()
 
@@ -413,7 +451,7 @@ def calculate_metrics_summary(y_true, y_scores, best_thresh, min_sensitivity_paa
     }
 
 def calculate_confidence_intervals(y_true, y_scores, best_thresh, n_bootstrap=1000, preserve_prevalence=True):
-    """Calculate confidence intervals for all metrics."""
+    """Calculate confidence intervals for all metrics with a single multi-metric bootstrap."""
     metric_functions = {
         "Accuracy": lambda yt, ys: accuracy_score(yt, ys >= best_thresh),
         "Balanced Accuracy": lambda yt, ys: balanced_accuracy_score(yt, ys >= best_thresh),
@@ -441,8 +479,7 @@ def calculate_confidence_intervals(y_true, y_scores, best_thresh, n_bootstrap=10
         ),
         "AUC-ROC": lambda yt, ys: roc_auc_score(yt, ys),
         "AUC-PR": lambda yt, ys: auc(*precision_recall_curve(yt, ys)[1::-1]),
-        "Average Precision (AP)": lambda yt, ys: average_precision_score(yt, ys)
-        ,
+        "Average Precision (AP)": lambda yt, ys: average_precision_score(yt, ys),
         "Partial AUC-ROC (sens>=0.8)": lambda yt, ys: _partial_auc(yt, ys),
         "Log Loss": lambda yt, ys: _safe_log_loss(yt, ys),
         "Log Likelihood": lambda yt, ys: _loglikelihood(yt, ys),
@@ -483,11 +520,8 @@ def calculate_confidence_intervals(y_true, y_scores, best_thresh, n_bootstrap=10
         ) / len(yt),
         "Prevalence": lambda yt, ys: yt.mean()
     }
-    
-    return {
-        name: bootstrap_metric(func, y_true, y_scores, n_boot=n_bootstrap, preserve_prevalence=preserve_prevalence)
-        for name, func in metric_functions.items()
-    }
+
+    return bootstrap_metrics_multi(metric_functions, y_true, y_scores, n_boot=n_bootstrap, preserve_prevalence=preserve_prevalence)
 
 def create_output_directories(output_path):
     """Create necessary output directories for plots and PDF."""

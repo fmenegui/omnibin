@@ -10,6 +10,12 @@ from omnibin import (
     generate_segmentation_report, SegmentationColorScheme,
     generate_detection_report, DetectionColorScheme
 )
+from omnibin.utils import (
+    calculate_metrics_summary,
+    plot_metrics_summary_points,
+    plot_confusion_matrix,
+    plot_prediction_distribution
+)
 
 # Define directories
 RESULTS_DIR = "/tmp/results"
@@ -39,6 +45,35 @@ DETECTION_COLOR_SCHEME_MAP = {
     "MONOCHROME": DetectionColorScheme.MONOCHROME,
     "VIBRANT": DetectionColorScheme.VIBRANT
 }
+
+
+def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir, threshold_slider, threshold_text):
+    """Update threshold-based outputs without rerunning bootstrap."""
+    if y_true is None or y_pred is None:
+        raise ValueError("Please generate a report first.")
+    decision_threshold = None
+    if threshold_text not in (None, ""):
+        try:
+            decision_threshold = float(threshold_text)
+        except ValueError:
+            decision_threshold = None
+    if decision_threshold is None:
+        decision_threshold = float(threshold_slider)
+    if not 0 <= decision_threshold <= 1:
+        raise ValueError("Threshold must be between 0 and 1.")
+
+    import numpy as np
+    y_true_arr = np.array(y_true)
+    y_pred_arr = np.array(y_pred)
+    color_scheme_enum = CLASSIFICATION_COLOR_SCHEME_MAP[color_scheme]
+
+    metrics_summary = calculate_metrics_summary(y_true_arr, y_pred_arr, decision_threshold)
+    _, summary_path = plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png")
+    plot_confusion_matrix(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+    plot_prediction_distribution(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+
+    threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
+    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out
 
 
 def clean_results_dir():
@@ -89,6 +124,7 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
     prevalence = df['y_true'].mean()
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
     threshold_text_out = "Using optimal threshold by Youden (ROC)"
+    point_summary_path = plot_paths["Metrics Summary"]
 
     return (
         report_path,
@@ -99,7 +135,8 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         df['y_pred'].values,
         color_scheme,
         dpi,
-        plots_dir
+        plots_dir,
+        point_summary_path
     )
 
 
@@ -410,38 +447,6 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                 outputs=[det_pdf, det_pr, det_froc, det_iou, det_conf, det_summary]
             )
 
-    gr.Markdown("---")
-    gr.Markdown("**Omnibin v0.2.0** - Comprehensive ML evaluation metrics with healthcare focus")
 
 if __name__ == "__main__":
     app.launch()
-def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir, threshold_slider, threshold_text):
-    """Update threshold-based outputs without rerunning bootstrap."""
-    if y_true is None or y_pred is None:
-        raise ValueError("Please generate a report first.")
-    # choose threshold
-    decision_threshold = None
-    if threshold_text not in (None, ""):
-        try:
-            decision_threshold = float(threshold_text)
-        except ValueError:
-            decision_threshold = None
-    if decision_threshold is None:
-        decision_threshold = float(threshold_slider)
-    if not 0 <= decision_threshold <= 1:
-        raise ValueError("Threshold must be between 0 and 1.")
-
-    # cast arrays
-    import numpy as np
-    y_true_arr = np.array(y_true)
-    y_pred_arr = np.array(y_pred)
-    color_scheme_enum = CLASSIFICATION_COLOR_SCHEME_MAP[color_scheme]
-
-    # recompute point metrics and threshold-based plots
-    metrics_summary = calculate_metrics_summary(y_true_arr, y_pred_arr, decision_threshold)
-    _, summary_path = plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png")
-    cm_fig = plot_confusion_matrix(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
-    dist_fig = plot_prediction_distribution(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
-
-    threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
-    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out
