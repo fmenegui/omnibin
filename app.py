@@ -227,22 +227,27 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
 
                 with gr.Column():
                     class_pdf = gr.File(label="Report PDF")
-                    class_roc = gr.Image(label="ROC/PR Curves")
-                    class_thresh = gr.Image(label="Metrics vs Threshold")
-                    class_cm = gr.Image(label="Confusion Matrix")
-                    class_cal = gr.Image(label="Calibration")
-                    class_dist = gr.Image(label="Prediction Distribution")
-                    class_decision = gr.Image(label="Decision Curve")
-                    class_cost = gr.Image(label="Expected Cost")
-                    class_risk = gr.Image(label="Risk Distribution")
                     class_summary = gr.Image(label="Metrics Summary")
                     class_prev = gr.Markdown()
                     class_thresh_used = gr.Markdown()
+                    with gr.Tabs():
+                        with gr.TabItem("Discrimination"):
+                            class_roc = gr.Image(label="ROC/PR Curves")
+                            class_risk = gr.Image(label="Risk Distribution")
+                        with gr.TabItem("Threshold analysis"):
+                            class_thresh = gr.Image(label="Metrics vs Threshold")
+                            class_cm = gr.Image(label="Confusion Matrix")
+                            class_dist = gr.Image(label="Prediction Distribution")
+                        with gr.TabItem("Calibration"):
+                            class_cal = gr.Image(label="Calibration")
+                        with gr.TabItem("Clinical utility"):
+                            class_decision = gr.Image(label="Decision Curve")
+                            class_cost = gr.Image(label="Expected Cost")
 
             class_btn.click(
                 process_classification_csv,
                 inputs=[class_csv, class_bootstrap, class_dpi, class_color],
-                outputs=[class_pdf, class_roc, class_thresh, class_cm, class_cal, class_dist, class_decision, class_cost, class_risk, class_summary, class_prev, class_thresh_used]
+                outputs=[class_pdf, class_summary, class_prev, class_thresh_used, class_roc, class_risk, class_thresh, class_cm, class_dist, class_cal, class_decision, class_cost]
             )
 
         # Regression Tab

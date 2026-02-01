@@ -18,7 +18,8 @@ from .utils import (
     calculate_confidence_intervals, create_output_directories,
     plot_roc_pr_curves, plot_metrics_threshold, plot_confusion_matrix,
     plot_calibration, plot_metrics_summary, plot_prediction_distribution,
-    plot_decision_curve, plot_expected_cost_curve, plot_risk_distribution
+    plot_decision_curve, plot_expected_cost_curve, plot_risk_distribution,
+    plot_info_page
 )
 
 def generate_binary_classification_report(y_true, y_scores, output_path="omnibin_report.pdf", n_bootstrap=1000, random_seed=42, dpi=300, color_scheme=ColorScheme.DEFAULT, decision_threshold=None, cost_fp=1.0, cost_fn=1.0, preserve_prevalence=True):
@@ -49,6 +50,7 @@ def generate_binary_classification_report(y_true, y_scores, output_path="omnibin
 
     with PdfPages(output_path) as pdf:
         plots = [
+            plot_info_page(y_true.mean(), decision_thresh, metrics_summary.get("_threshold_info", {}).get("criterion", "optimal ROC Youden"), dpi, plots_dir),
             plot_roc_pr_curves(y_true, y_scores, tpr_ci, precision_ci, common_fpr, common_recall, colors, dpi, plots_dir),
             plot_metrics_threshold(metrics_df, colors, dpi, plots_dir),
             plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
