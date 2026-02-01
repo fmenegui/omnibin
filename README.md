@@ -60,11 +60,12 @@ report_path = generate_binary_classification_report(
 )
 ```
 
-**Metrics Included:**
-- Accuracy, Sensitivity (Recall), Specificity
-- Positive/Negative Predictive Value (PPV/NPV)
-- Matthews Correlation Coefficient (MCC)
-- F1 Score, AUC-ROC, AUC-PR
+**Metrics Included (full set, following Lancet Digit Health 2025 guidance):**
+- Discrimination: AUROC, Partial AUROC (sens ≥ 0.8), AUC-PR, Average Precision (AP), Discrimination Slope
+- Calibration: Calibration intercept & slope, O:E ratio, ECE, ECI, ICI, calibration plot with CIs
+- Overall performance: Log loss, Log likelihood, Brier score, Scaled Brier/IPA, R² (McFadden, Cox-Snell, Nagelkerke), Mean Absolute Prediction Error
+- Classification (at decision threshold): Accuracy, Balanced Accuracy, Youden, Sensitivity/Specificity, PPV/NPV, F1, MCC, Cohen’s Kappa, Diagnostic Odds Ratio
+- Clinical utility: Net Benefit, Standardized Net Benefit, Expected Cost, Decision threshold reported
 
 **Visualizations:**
 - ROC and Precision-Recall curves with confidence bands
