@@ -153,14 +153,15 @@ def calculate_optimal_threshold(y_true, y_scores):
     return roc_thresholds[np.argmax(j_scores)]
 
 def _partial_auc(y_true, y_scores, min_sensitivity=0.8):
-    """Partial AUROC for sensitivities >= min_sensitivity."""
+    """Partial AUROC for sensitivities >= min_sensitivity with re-baseline."""
     fpr, tpr, _ = roc_curve(y_true, y_scores)
     mask = tpr >= min_sensitivity
     if mask.sum() < 2:
         return np.nan
     idx = np.where(mask)[0]
     start, end = idx[0], idx[-1] + 1
-    return auc(fpr[start:end], tpr[start:end])
+    tpr_adj = tpr[start:end] - min_sensitivity
+    return auc(fpr[start:end], tpr_adj)
 
 
 def _ece(y_true, y_scores, n_bins=10):
@@ -195,7 +196,7 @@ def _loglikelihood(y_true, y_scores):
 
 def _safe_log_loss(y_true, y_scores):
     try:
-        return log_loss(y_true, y_scores, labels=[0, 1])
+        return log_loss(y_true, y_scores, labels=[0, 1], normalize=False)
     except ValueError:
         return np.nan
 
@@ -319,6 +320,20 @@ def plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir):
     plt.savefig(os.path.join(plots_dir, "risk_distribution.png"), dpi=dpi, bbox_inches='tight')
     return plt.gcf()
 
+def plot_info_page(prevalence, threshold, criterion, dpi, plots_dir):
+    """Create a simple info page with prevalence and threshold details."""
+    plt.figure(figsize=(8.5, 11), dpi=dpi)
+    plt.axis("off")
+    txt = (
+        f"Binary Classification Report\n\n"
+        f"Threshold used: {threshold:.3f}\n"
+        f"Threshold criterion: {criterion}\n\n"
+        f"Prevalence (positives/total): {prevalence:.3f}"
+    )
+    plt.text(0.05, 0.9, txt, fontsize=14, va="top")
+    plt.savefig(os.path.join(plots_dir, "info.png"), dpi=dpi, bbox_inches='tight')
+    return plt.gcf()
+
 
 def calculate_metrics_summary(y_true, y_scores, best_thresh, min_sensitivity_paauc=0.8, cost_fp=1.0, cost_fn=1.0):
     """Calculate summary metrics (full set) at the chosen threshold."""
@@ -339,12 +354,20 @@ def calculate_metrics_summary(y_true, y_scores, best_thresh, min_sensitivity_paa
     std_nb = net_benefit / prevalence if prevalence > 0 else np.nan
     exp_cost = _expected_cost(tp, fp, fn, tn, cost_fp=cost_fp, cost_fn=cost_fn) / n
 
-    # logistic calibration slope using logit of predictions
+    # logistic calibration slope/intercept via MLE (better than polyfit)
     eps = 1e-12
-    logits = np.log(np.clip(y_scores, eps, 1 - eps) / np.clip(1 - y_scores, eps, 1))
-    outcome_logit = np.log(np.clip(y_true, eps, 1 - eps)) - np.log(np.clip(1 - y_true, eps, 1))
-    cal_slope = np.polyfit(logits, outcome_logit, 1)[0]
-    cal_intercept = np.log(prevalence / (1 - prevalence + eps)) - np.log(y_scores.mean() / (1 - y_scores.mean() + eps))
+    logits = np.log(np.clip(y_scores, eps, 1 - eps) / np.clip(1 - y_scores, eps, 1))[:, None]
+    cal_intercept = np.nan
+    cal_slope = np.nan
+    try:
+        from sklearn.linear_model import LogisticRegression
+        lr = LogisticRegression(penalty='none', solver='lbfgs', max_iter=1000)
+        lr.fit(logits, y_true)
+        cal_intercept = lr.intercept_[0]
+        cal_slope = lr.coef_[0][0]
+    except Exception:
+        cal_intercept = np.nan
+        cal_slope = np.nan
 
     return {
         "Accuracy": accuracy_score(y_true, y_pred_opt),
