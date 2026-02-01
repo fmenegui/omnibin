@@ -14,7 +14,8 @@ from omnibin.utils import (
     calculate_metrics_summary,
     plot_metrics_summary_points,
     plot_confusion_matrix,
-    plot_prediction_distribution
+    plot_prediction_distribution,
+    plot_threshold_snapshots
 )
 
 # Define directories
@@ -77,9 +78,15 @@ def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir
     plot_prediction_distribution(
         y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir, criterion_label="Manual"
     )
+    snapshots = [
+        (0.5, "Fixed 0.5"),
+        (float(y_true_arr.mean()), "Prevalence"),
+        (float(decision_threshold), "Manual"),
+    ]
+    plot_threshold_snapshots(y_true_arr, y_pred_arr, snapshots, color_scheme_enum.value, dpi, plots_dir)
 
     threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
-    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out, decision_threshold
+    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out, decision_threshold, os.path.join(plots_dir, "threshold_snapshots.png")
 
 
 def clean_results_dir():
@@ -125,6 +132,7 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
     decision_curve_path = os.path.join(plots_dir, "decision_curve.png")
     expected_cost_path = os.path.join(plots_dir, "expected_cost.png")
     risk_dist_path = os.path.join(plots_dir, "risk_distribution.png")
+    snapshots_path = os.path.join(plots_dir, "threshold_snapshots.png")
 
     prevalence = df['y_true'].mean()
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
@@ -144,6 +152,7 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         cal_path,                    # class_cal
         decision_curve_path,         # class_decision
         expected_cost_path,          # class_cost
+        snapshots_path,              # class_snapshots
         df['y_true'].values,         # state_y_true
         df['y_pred'].values,         # state_y_pred
         color_scheme,                # state_color
@@ -303,6 +312,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                         with gr.TabItem("Threshold analysis"):
                             class_thresh = gr.Image(label="Metrics vs Threshold")
                             class_cm = gr.Image(label="Confusion Matrix")
+                            class_snapshots = gr.Image(label="Threshold Snapshots (0.5 / prevalence / Youden / manual)")
                         with gr.TabItem("Calibration"):
                             class_cal = gr.Image(label="Calibration")
                             class_risk = gr.Image(label="Risk Distribution (violin)")
@@ -326,7 +336,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                 outputs=[
                     class_pdf, class_summary, class_prev, class_thresh_used,
                     class_roc, class_risk, class_thresh, class_cm, class_dist,
-                    class_cal, class_decision, class_cost,
+                    class_cal, class_decision, class_cost, class_snapshots,
                     state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir,
                     class_point_summary, state_manual_thresh
                 ]
@@ -335,7 +345,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
             class_thresh_btn.click(
                 update_classification_threshold,
                 inputs=[state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir, class_thresh_slider, class_thresh_text],
-                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used, state_manual_thresh]
+                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used, state_manual_thresh, class_snapshots]
             )
 
         # Regression Tab

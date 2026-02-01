@@ -688,3 +688,22 @@ def plot_prediction_distribution(y_true, y_scores, best_thresh, colors, dpi, plo
     
     plt.savefig(os.path.join(plots_dir, "prediction_distribution.png"), dpi=dpi, bbox_inches='tight')
     return plt.gcf() 
+
+
+def plot_threshold_snapshots(y_true, y_scores, thresholds_labels, colors, dpi, plots_dir):
+    """Plot multiple threshold views (distribution) in a 2x2 grid."""
+    plt.figure(figsize=(12, 10), dpi=dpi)
+    for idx, (thresh, label) in enumerate(thresholds_labels):
+        ax = plt.subplot(2, 2, idx + 1)
+        ax.hist(y_scores[y_true == 1], bins=40, alpha=0.5, label='Positive', color=colors['positive_class'])
+        ax.hist(y_scores[y_true == 0], bins=40, alpha=0.5, label='Negative', color=colors['negative_class'])
+        ax.axvline(x=thresh, color=colors['threshold_line'], linestyle='--', linewidth=1.5)
+        ax.set_title(f"{label} (t={thresh:.3f})")
+        ax.set_xlabel("Predicted probability")
+        ax.set_ylabel("Count")
+        if idx == 0:
+            ax.legend()
+    plt.tight_layout()
+    out_path = os.path.join(plots_dir, "threshold_snapshots.png")
+    plt.savefig(out_path, dpi=dpi, bbox_inches='tight')
+    return plt.gcf(), out_path

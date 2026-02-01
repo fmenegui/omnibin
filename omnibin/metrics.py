@@ -69,6 +69,16 @@ def generate_binary_classification_report(
         plt.savefig(os.path.join(plots_dir, f"{title.lower().replace(' ', '_')}.png"), dpi=dpi, bbox_inches='tight')
         return plt.gcf()
 
+    snapshots = [
+        (0.5, "Fixed 0.5"),
+        (y_true.mean(), "Prevalence"),
+        (best_thresh, "Youden"),
+    ]
+    if extra_threshold is not None:
+        snapshots.append((float(extra_threshold), "Manual"))
+
+    from .utils import plot_threshold_snapshots
+
     with PdfPages(output_path) as pdf:
         plots = [
             plot_info_page(y_true.mean(), decision_thresh, metrics_summary.get("_threshold_info", {}).get("criterion", "optimal ROC Youden"), dpi, plots_dir),
@@ -78,6 +88,7 @@ def generate_binary_classification_report(
             chapter_page("Threshold Analysis"),
             plot_metrics_threshold(metrics_df, colors, dpi, plots_dir),
             plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
+            plot_threshold_snapshots(y_true, y_scores, snapshots, colors, dpi, plots_dir)[0],
             chapter_page("Calibration"),
             plot_calibration(y_true, y_scores, colors, dpi, plots_dir),
             plot_risk_distribution(y_true, y_scores, colors, dpi, plots_dir),
