@@ -90,7 +90,17 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
     threshold_text_out = "Using optimal threshold by Youden (ROC)"
 
-    return report_path, *plot_paths.values(), prevalence_text, threshold_text_out
+    return (
+        report_path,
+        *plot_paths.values(),
+        prevalence_text,
+        threshold_text_out,
+        df['y_true'].values,
+        df['y_pred'].values,
+        color_scheme,
+        dpi,
+        plots_dir
+    )
 
 
 def process_regression_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT"):
@@ -230,6 +240,11 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     class_summary = gr.Image(label="Metrics Summary")
                     class_prev = gr.Markdown()
                     class_thresh_used = gr.Markdown()
+                    class_point_summary = gr.Image(label="Threshold-adjusted Metrics (no CI)")
+                    with gr.Row():
+                        class_thresh_slider = gr.Slider(label="Adjust Threshold", minimum=0, maximum=1, step=0.01, value=0.5)
+                        class_thresh_text = gr.Textbox(label="Threshold (manual, optional)", placeholder="e.g., 0.1")
+                        class_thresh_btn = gr.Button("Apply Threshold")
                     with gr.Tabs():
                         with gr.TabItem("Discrimination"):
                             class_roc = gr.Image(label="ROC/PR Curves")
@@ -240,14 +255,35 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                             class_dist = gr.Image(label="Prediction Distribution")
                         with gr.TabItem("Calibration"):
                             class_cal = gr.Image(label="Calibration")
+                        with gr.TabItem("Overall performance"):
+                            class_overall_placeholder = gr.Markdown("Included in Metrics Summary")
                         with gr.TabItem("Clinical utility"):
                             class_decision = gr.Image(label="Decision Curve")
                             class_cost = gr.Image(label="Expected Cost")
 
+            # States to reuse data without re-uploading / re-bootstrap
+            state_y_true = gr.State()
+            state_y_pred = gr.State()
+            state_color = gr.State()
+            state_dpi = gr.State()
+            state_plots_dir = gr.State()
+
             class_btn.click(
                 process_classification_csv,
                 inputs=[class_csv, class_bootstrap, class_dpi, class_color],
-                outputs=[class_pdf, class_summary, class_prev, class_thresh_used, class_roc, class_risk, class_thresh, class_cm, class_dist, class_cal, class_decision, class_cost]
+                outputs=[
+                    class_pdf, class_summary, class_prev, class_thresh_used,
+                    class_roc, class_risk, class_thresh, class_cm, class_dist,
+                    class_cal, class_decision, class_cost,
+                    state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir,
+                    class_point_summary
+                ]
+            )
+
+            class_thresh_btn.click(
+                update_classification_threshold,
+                inputs=[state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir, class_thresh_slider, class_thresh_text],
+                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used]
             )
 
         # Regression Tab
@@ -379,3 +415,33 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
 
 if __name__ == "__main__":
     app.launch()
+def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir, threshold_slider, threshold_text):
+    """Update threshold-based outputs without rerunning bootstrap."""
+    if y_true is None or y_pred is None:
+        raise ValueError("Please generate a report first.")
+    # choose threshold
+    decision_threshold = None
+    if threshold_text not in (None, ""):
+        try:
+            decision_threshold = float(threshold_text)
+        except ValueError:
+            decision_threshold = None
+    if decision_threshold is None:
+        decision_threshold = float(threshold_slider)
+    if not 0 <= decision_threshold <= 1:
+        raise ValueError("Threshold must be between 0 and 1.")
+
+    # cast arrays
+    import numpy as np
+    y_true_arr = np.array(y_true)
+    y_pred_arr = np.array(y_pred)
+    color_scheme_enum = CLASSIFICATION_COLOR_SCHEME_MAP[color_scheme]
+
+    # recompute point metrics and threshold-based plots
+    metrics_summary = calculate_metrics_summary(y_true_arr, y_pred_arr, decision_threshold)
+    _, summary_path = plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png")
+    cm_fig = plot_confusion_matrix(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+    dist_fig = plot_prediction_distribution(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+
+    threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
+    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out

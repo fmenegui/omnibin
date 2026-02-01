@@ -609,6 +609,29 @@ def plot_metrics_summary(metrics_summary, conf_intervals, dpi, plots_dir):
     plt.savefig(os.path.join(plots_dir, "metrics_summary.png"), dpi=dpi, bbox_inches='tight')
     return plt.gcf()
 
+
+def plot_metrics_summary_points(metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png"):
+    """Generate metrics summary table with point estimates only."""
+    keys = [k for k in metrics_summary.keys() if k != "_threshold_info"]
+    table_data = [
+        [k, f"{metrics_summary[k]:.3f}"]
+        for k in keys
+    ]
+    fig_height = max(6, 0.25 * len(table_data))
+    fig, ax = plt.subplots(figsize=(10, fig_height), dpi=dpi)
+    ax.axis("off")
+    table = ax.table(cellText=table_data, colLabels=["Metric", "Value"], loc="center")
+    table.auto_set_font_size(False)
+    table.set_fontsize(8)
+    table.scale(1.05, 1.05)
+    th_info = metrics_summary.get("_threshold_info", {})
+    subtitle = f"Point metrics (threshold={th_info.get('threshold','N/A'):.3f}, criterion={th_info.get('criterion','user-selected')})"
+    ax.set_title(subtitle, fontweight="bold")
+    plt.tight_layout()
+    out_path = os.path.join(plots_dir, filename)
+    plt.savefig(out_path, dpi=dpi, bbox_inches='tight')
+    return plt.gcf(), out_path
+
 def plot_prediction_distribution(y_true, y_scores, best_thresh, colors, dpi, plots_dir):
     """Generate prediction distribution histogram."""
     plt.figure(figsize=(10, 6), dpi=dpi)
