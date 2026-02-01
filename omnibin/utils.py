@@ -582,16 +582,17 @@ def plot_metrics_threshold(metrics_df, colors, dpi, plots_dir):
     plt.savefig(os.path.join(plots_dir, "metrics_threshold.png"), dpi=dpi, bbox_inches='tight')
     return plt.gcf()
 
-def plot_confusion_matrix(y_true, y_scores, best_thresh, colors, dpi, plots_dir):
+def plot_confusion_matrix(y_true, y_scores, best_thresh, colors, dpi, plots_dir, title=None, filename="confusion_matrix.png"):
     """Generate confusion matrix plot."""
     cm = confusion_matrix(y_true, y_scores >= best_thresh)
     plt.figure(figsize=(5, 4), dpi=dpi)
     sns.heatmap(cm, annot=True, fmt="d", cmap=colors['cmap'], cbar=False, annot_kws={"size": 12})
-    plt.title("Confusion Matrix (Optimal Threshold)", fontsize=12)
+    ttl = title or "Confusion Matrix"
+    plt.title(ttl, fontsize=12)
     plt.xlabel("Predicted Label", fontsize=12)
     plt.ylabel("True Label", fontsize=12)
     
-    plt.savefig(os.path.join(plots_dir, "confusion_matrix.png"), dpi=dpi, bbox_inches='tight')
+    plt.savefig(os.path.join(plots_dir, filename), dpi=dpi, bbox_inches='tight')
     return plt.gcf()
 
 def plot_calibration(y_true, y_scores, colors, dpi, plots_dir):
@@ -707,3 +708,19 @@ def plot_threshold_snapshots(y_true, y_scores, thresholds_labels, colors, dpi, p
     out_path = os.path.join(plots_dir, "threshold_snapshots.png")
     plt.savefig(out_path, dpi=dpi, bbox_inches='tight')
     return plt.gcf(), out_path
+
+
+def generate_threshold_tables_and_cms(y_true, y_scores, thresholds_labels, colors, dpi, plots_dir):
+    """Create confusion matrices and point-metric tables for multiple thresholds."""
+    table_paths = {}
+    cm_paths = {}
+    for thresh, label, fname_stub in thresholds_labels:
+        ms = calculate_metrics_summary(y_true, y_scores, thresh, criterion_label=label)
+        _, tbl_path = plot_metrics_summary_points(ms, dpi, plots_dir, filename=f"metrics_summary_points_{fname_stub}.png")
+        plot_confusion_matrix(
+            y_true, y_scores, thresh, colors, dpi, plots_dir,
+            title=f"Confusion Matrix ({label})", filename=f"confusion_matrix_{fname_stub}.png"
+        )
+        table_paths[label] = tbl_path
+        cm_paths[label] = os.path.join(plots_dir, f"confusion_matrix_{fname_stub}.png")
+    return table_paths, cm_paths

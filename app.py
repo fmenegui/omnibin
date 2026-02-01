@@ -15,7 +15,9 @@ from omnibin.utils import (
     plot_metrics_summary_points,
     plot_confusion_matrix,
     plot_prediction_distribution,
-    plot_threshold_snapshots
+    plot_threshold_snapshots,
+    generate_threshold_tables_and_cms,
+    calculate_optimal_threshold
 )
 
 # Define directories
@@ -74,19 +76,34 @@ def update_classification_threshold(y_true, y_pred, color_scheme, dpi, plots_dir
     _, summary_path = plot_metrics_summary_points(
         metrics_summary, dpi, plots_dir, filename="metrics_summary_points.png"
     )
-    plot_confusion_matrix(y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir)
+    # update manual CM / table
+    plot_confusion_matrix(
+        y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir,
+        title="Confusion Matrix (Manual)", filename="confusion_matrix_tmanual.png"
+    )
+    _, manual_tbl_path = plot_metrics_summary_points(
+        metrics_summary, dpi, plots_dir, filename="metrics_summary_points_tmanual.png"
+    )
     plot_prediction_distribution(
         y_true_arr, y_pred_arr, decision_threshold, color_scheme_enum.value, dpi, plots_dir, criterion_label="Manual"
     )
     snapshots = [
         (0.5, "Fixed 0.5"),
         (float(y_true_arr.mean()), "Prevalence"),
+        (float(calculate_optimal_threshold(y_true_arr, y_pred_arr)), "Youden"),
         (float(decision_threshold), "Manual"),
     ]
     plot_threshold_snapshots(y_true_arr, y_pred_arr, snapshots, color_scheme_enum.value, dpi, plots_dir)
 
     threshold_text_out = f"Using threshold = {decision_threshold:.3f} (user-set)"
-    return summary_path, os.path.join(plots_dir, "confusion_matrix.png"), os.path.join(plots_dir, "prediction_distribution.png"), threshold_text_out, decision_threshold, os.path.join(plots_dir, "threshold_snapshots.png")
+    return (
+        summary_path,
+        os.path.join(plots_dir, "confusion_matrix_tmanual.png"),
+        os.path.join(plots_dir, "metrics_summary_points_tmanual.png"),
+        os.path.join(plots_dir, "threshold_snapshots.png"),
+        threshold_text_out,
+        decision_threshold
+    )
 
 
 def clean_results_dir():
@@ -96,7 +113,7 @@ def clean_results_dir():
     os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
-def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT", manual_threshold=None):
+def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme="DEFAULT", manual_threshold=None, preserve_prevalence=True):
     """Process binary classification data"""
     if csv_file is None:
         raise ValueError("No CSV file uploaded. Please upload a file before generating the report.")
@@ -118,7 +135,7 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         random_seed=42,
         dpi=dpi,
         color_scheme=color_scheme_enum,
-        preserve_prevalence=True,
+        preserve_prevalence=preserve_prevalence,
         extra_threshold=manual_threshold
     )
 
@@ -135,6 +152,15 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
     snapshots_path = os.path.join(plots_dir, "threshold_snapshots.png")
 
     prevalence = df['y_true'].mean()
+    youden_thresh = calculate_optimal_threshold(df['y_true'].values, df['y_pred'].values)
+    thresholds_labels = [
+        (0.5, "Fixed 0.5", "t05"),
+        (float(prevalence), "Prevalence", "tprev"),
+        (float(youden_thresh), "Youden", "tyouden"),
+        (float(manual_threshold) if manual_threshold is not None else float(youden_thresh), "Manual" if manual_threshold is not None else "Manual (not set)", "tmanual"),
+    ]
+    tbl_paths, cm_paths = generate_threshold_tables_and_cms(df['y_true'].values, df['y_pred'].values, thresholds_labels, color_scheme_enum.value, dpi, plots_dir)
+
     prevalence_text = f"Prevalence in uploaded data: {prevalence:.3f} (positives: {int(df['y_true'].sum())}/{len(df)})"
     threshold_text_out = "Using optimal threshold by Youden (ROC)"
     point_summary_path = metrics_summary_path
@@ -147,8 +173,15 @@ def process_classification_csv(csv_file, n_bootstrap=1000, dpi=72, color_scheme=
         roc_pr_path,                 # class_roc
         risk_dist_path,              # class_risk
         metrics_thresh_path,         # class_thresh
-        cm_path,                     # class_cm
         pred_dist_path,              # class_dist
+        tbl_paths["Fixed 0.5"],      # class_tbl_05
+        tbl_paths["Prevalence"],     # class_tbl_prev
+        tbl_paths["Youden"],         # class_tbl_youden
+        tbl_paths["Manual" if manual_threshold is not None else "Manual (not set)"],  # class_tbl_manual
+        cm_paths["Fixed 0.5"],       # class_cm_05
+        cm_paths["Prevalence"],      # class_cm_prev
+        cm_paths["Youden"],          # class_cm_youden
+        cm_paths["Manual" if manual_threshold is not None else "Manual (not set)"],   # class_cm_manual
         cal_path,                    # class_cal
         decision_curve_path,         # class_decision
         expected_cost_path,          # class_cost
@@ -293,6 +326,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                     class_bootstrap = gr.Number(label="Bootstrap Iterations", value=1000, minimum=100, maximum=10000)
                     class_dpi = gr.Number(label="DPI", value=72, minimum=50, maximum=300)
                     class_color = gr.Dropdown(label="Color Scheme", choices=["DEFAULT", "MONOCHROME", "VIBRANT"], value="DEFAULT")
+                    class_preserve = gr.Checkbox(label="Preserve prevalence in bootstrap", value=True)
                     class_btn = gr.Button("Generate Report", variant="primary")
 
                 with gr.Column():
@@ -311,7 +345,14 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
                             class_dist = gr.Image(label="Distribution of Predictions")
                         with gr.TabItem("Threshold analysis"):
                             class_thresh = gr.Image(label="Metrics vs Threshold")
-                            class_cm = gr.Image(label="Confusion Matrix")
+                            class_tbl_05 = gr.Image(label="Table (t=0.5)")
+                            class_tbl_prev = gr.Image(label="Table (Prevalence)")
+                            class_tbl_youden = gr.Image(label="Table (Youden)")
+                            class_tbl_manual = gr.Image(label="Table (Manual)")
+                            class_cm_05 = gr.Image(label="CM (t=0.5)")
+                            class_cm_prev = gr.Image(label="CM (Prevalence)")
+                            class_cm_youden = gr.Image(label="CM (Youden)")
+                            class_cm_manual = gr.Image(label="CM (Manual)")
                             class_snapshots = gr.Image(label="Threshold Snapshots (0.5 / prevalence / Youden / manual)")
                         with gr.TabItem("Calibration"):
                             class_cal = gr.Image(label="Calibration")
@@ -332,10 +373,12 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
 
             class_btn.click(
                 process_classification_csv,
-                inputs=[class_csv, class_bootstrap, class_dpi, class_color, state_manual_thresh],
+                inputs=[class_csv, class_bootstrap, class_dpi, class_color, class_preserve, state_manual_thresh],
                 outputs=[
                     class_pdf, class_summary, class_prev, class_thresh_used,
-                    class_roc, class_risk, class_thresh, class_cm, class_dist,
+                    class_roc, class_risk, class_thresh, class_dist,
+                    class_tbl_05, class_tbl_prev, class_tbl_youden, class_tbl_manual,
+                    class_cm_05, class_cm_prev, class_cm_youden, class_cm_manual,
                     class_cal, class_decision, class_cost, class_snapshots,
                     state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir,
                     class_point_summary, state_manual_thresh
@@ -345,7 +388,7 @@ with gr.Blocks(title="Omnibin - ML Metrics Report Generator") as app:
             class_thresh_btn.click(
                 update_classification_threshold,
                 inputs=[state_y_true, state_y_pred, state_color, state_dpi, state_plots_dir, class_thresh_slider, class_thresh_text],
-                outputs=[class_point_summary, class_cm, class_dist, class_thresh_used, state_manual_thresh, class_snapshots]
+                outputs=[class_point_summary, class_cm_manual, class_tbl_manual, class_snapshots, class_thresh_used, state_manual_thresh]
             )
 
         # Regression Tab

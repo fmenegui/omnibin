@@ -77,7 +77,7 @@ def generate_binary_classification_report(
     if extra_threshold is not None:
         snapshots.append((float(extra_threshold), "Manual"))
 
-    from .utils import plot_threshold_snapshots
+    from .utils import plot_threshold_snapshots, generate_threshold_tables_and_cms
 
     with PdfPages(output_path) as pdf:
         plots = [
@@ -87,7 +87,7 @@ def generate_binary_classification_report(
             plot_prediction_distribution(y_true, y_scores, decision_thresh, colors, dpi, plots_dir, criterion_label="Optimal (Youden)"),
             chapter_page("Threshold Analysis"),
             plot_metrics_threshold(metrics_df, colors, dpi, plots_dir),
-            plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir),
+            plot_confusion_matrix(y_true, y_scores, decision_thresh, colors, dpi, plots_dir, title="Confusion Matrix (Youden)"),
             plot_threshold_snapshots(y_true, y_scores, snapshots, colors, dpi, plots_dir)[0],
             chapter_page("Calibration"),
             plot_calibration(y_true, y_scores, colors, dpi, plots_dir),
@@ -106,10 +106,41 @@ def generate_binary_classification_report(
             )
             plots.extend([
                 chapter_page(f"Manual Threshold ({extra:.3f})"),
-                plot_confusion_matrix(y_true, y_scores, extra, colors, dpi, plots_dir),
+                plot_confusion_matrix(y_true, y_scores, extra, colors, dpi, plots_dir, title="Confusion Matrix (Manual)", filename="confusion_matrix_manual.pdf.png"),
                 plot_prediction_distribution(y_true, y_scores, extra, colors, dpi, plots_dir, criterion_label="Manual"),
                 plot_metrics_summary_points(extra_summary, dpi, plots_dir, filename="manual_metrics_summary_points.png")[0],
             ])
+
+        # add threshold-based tables/Cms for fixed set into PDF
+        tbls, cms = generate_threshold_tables_and_cms(
+            y_true,
+            y_scores,
+            [
+                (0.5, "Fixed 0.5", "t05"),
+                (y_true.mean(), "Prevalence", "tprev"),
+                (best_thresh, "Youden", "tyouden"),
+                (
+                    float(extra_threshold) if extra_threshold is not None else best_thresh,
+                    "Manual" if extra_threshold is not None else "Manual (not set)",
+                    "tmanual",
+                ),
+            ],
+            colors,
+            dpi,
+            plots_dir,
+        )
+
+        def image_page(img_path, title):
+            fig = plt.figure(figsize=(8, 6), dpi=dpi)
+            plt.axis("off")
+            img = plt.imread(img_path)
+            plt.imshow(img)
+            plt.title(title, fontsize=14)
+            return fig
+
+        for label in ["Fixed 0.5", "Prevalence", "Youden", "Manual" if extra_threshold is not None else "Manual (not set)"]:
+            plots.append(image_page(cms[label], f"Confusion Matrix - {label}"))
+            plots.append(image_page(tbls[label], f"Threshold Metrics - {label}"))
 
         for plot in plots:
             pdf.savefig(plot, dpi=dpi)
